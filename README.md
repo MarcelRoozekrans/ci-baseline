@@ -245,7 +245,7 @@ On pull requests it runs the same commit hygiene check as `conventions.yml`. On 
 | --- | --- |
 | `agents-pointer` | an `AGENTS.md` that points to the product-line `standards.md` |
 | `security-policy` | a `SECURITY.md` in the repo root, `.github/` or `docs/`, or in the account's public `.github` repository, which GitHub uses as the default |
-| `package-validation` | package validation against the last release (`EnablePackageValidation` or `PackageValidationBaselineVersion`) when the repo has packable library projects |
+| `package-validation` | package validation against the last release (`EnablePackageValidation` or `PackageValidationBaselineVersion`), or a call of the ZeroAlloc-Net `api-compat.yml` workflow, when the repo has packable library projects |
 | `aot` | `IsAotCompatible` set to `true` when the repo has packable library projects other than analyzers and generators |
 | `contract` | a generated `README.md` in `docs/contract/` when that folder exists; the product's own CI checks that the contract is current |
 

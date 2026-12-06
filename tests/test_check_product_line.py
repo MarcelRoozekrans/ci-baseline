@@ -90,6 +90,12 @@ class ProjectTest(RepoTest):
         self.write("src/Lib/Lib.csproj", LIBRARY.replace("</PropertyGroup>", PROPS_OK.split("<PropertyGroup>")[1].split("</PropertyGroup>")[0] + "</PropertyGroup>"))
         self.assertEqual(self.rules(), [])
 
+    def test_api_compat_workflow_counts_as_validation(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsAotCompatible>true</IsAotCompatible></PropertyGroup></Project>\n")
+        self.write(".github/workflows/ci.yml", "jobs:\n  api-compat:\n    uses: ZeroAlloc-Net/.github/.github/workflows/api-compat.yml@main\n")
+        self.assertEqual(self.rules(), [])
+
     def test_conditional_aot_counts(self):
         self.conforming()
         self.write(
