@@ -1,0 +1,183 @@
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+
+REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.normpath(os.path.join(REPO, "lib")))
+
+import check_product_line as pl  # noqa: E402
+
+AGENTS_OK = "# AGENTS.md\n\nFollow https://github.com/MarcelRoozekrans/product-line/blob/main/standards.md.\n"
+LIBRARY = '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n'
+PROPS_OK = (
+    "<Project>\n  <PropertyGroup>\n    <IsAotCompatible>true</IsAotCompatible>\n"
+    "    <EnablePackageValidation>true</EnablePackageValidation>\n  </PropertyGroup>\n</Project>\n"
+)
+
+
+class RepoTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, path, text, root=None):
+        full = os.path.join(root or self.root, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def rules(self, account=None):
+        return sorted(rule for rule, _ in pl.findings(self.root, account))
+
+    def conforming(self):
+        self.write("AGENTS.md", AGENTS_OK)
+        self.write("SECURITY.md", "# Security\n")
+        self.write("Directory.Build.props", PROPS_OK)
+        self.write("src/Lib/Lib.csproj", LIBRARY)
+
+
+class AgentsTest(RepoTest):
+    def test_conforming_repo_has_no_findings(self):
+        self.conforming()
+        self.assertEqual(self.rules(), [])
+
+    def test_missing_agents_md(self):
+        self.conforming()
+        os.remove(os.path.join(self.root, "AGENTS.md"))
+        self.assertEqual(self.rules(), ["agents-pointer"])
+
+    def test_agents_md_without_pointer(self):
+        self.conforming()
+        self.write("AGENTS.md", "# AGENTS.md\n\nBuild with dotnet build.\n")
+        self.assertEqual(self.rules(), ["agents-pointer"])
+
+
+class SecurityTest(RepoTest):
+    def test_missing_policy(self):
+        self.conforming()
+        os.remove(os.path.join(self.root, "SECURITY.md"))
+        self.assertEqual(self.rules(), ["security-policy"])
+
+    def test_policy_in_dot_github(self):
+        self.conforming()
+        os.remove(os.path.join(self.root, "SECURITY.md"))
+        self.write(".github/SECURITY.md", "x")
+        self.assertEqual(self.rules(), [])
+
+    def test_account_default_counts(self):
+        self.conforming()
+        os.remove(os.path.join(self.root, "SECURITY.md"))
+        with tempfile.TemporaryDirectory() as account:
+            self.write("SECURITY.md", "x", root=account)
+            self.assertEqual(self.rules(account), [])
+
+
+class ProjectTest(RepoTest):
+    def test_library_without_validation_or_aot(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project />\n")
+        self.assertEqual(self.rules(), ["aot", "package-validation"])
+
+    def test_setting_in_csproj_counts(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project />\n")
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</PropertyGroup>", PROPS_OK.split("<PropertyGroup>")[1].split("</PropertyGroup>")[0] + "</PropertyGroup>"))
+        self.assertEqual(self.rules(), [])
+
+    def test_conditional_aot_counts(self):
+        self.conforming()
+        self.write(
+            "Directory.Build.props",
+            "<Project><PropertyGroup><IsAotCompatible Condition=\"'$(X)' == ''\">true</IsAotCompatible>"
+            "<PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion></PropertyGroup></Project>\n",
+        )
+        self.assertEqual(self.rules(), [])
+
+    def test_apps_tests_and_unpackable_projects_are_skipped(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project />\n")
+        os.remove(os.path.join(self.root, "src/Lib/Lib.csproj"))
+        self.write("src/App/App.csproj", LIBRARY.replace("<TargetFramework>", "<OutputType>Exe</OutputType><TargetFramework>"))
+        self.write("src/Tool/Tool.csproj", LIBRARY.replace("<TargetFramework>", "<IsPackable>false</IsPackable><TargetFramework>"))
+        self.write("tests/Lib.Tests/Lib.Tests.csproj", LIBRARY)
+        self.write("fixtures/Broken/Broken.csproj", LIBRARY)
+        self.assertEqual(self.rules(), [])
+
+    def test_generator_needs_validation_but_not_aot(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project />\n")
+        os.remove(os.path.join(self.root, "src/Lib/Lib.csproj"))
+        self.write("src/Lib.Generator/Lib.Generator.csproj", LIBRARY.replace("net10.0", "netstandard2.0"))
+        self.assertEqual(self.rules(), ["package-validation"])
+
+    def test_packages_without_build_output_are_skipped(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project />\n")
+        os.remove(os.path.join(self.root, "src/Lib/Lib.csproj"))
+        self.write("src/Bundle/Bundle.csproj", LIBRARY.replace("<TargetFramework>", "<IncludeBuildOutput>false</IncludeBuildOutput><TargetFramework>"))
+        self.write("src/Dev/Dev.csproj", LIBRARY.replace("<TargetFramework>", "<DevelopmentDependency>true</DevelopmentDependency><TargetFramework>"))
+        self.assertEqual(self.rules(), [])
+
+    def test_repo_without_dotnet_projects(self):
+        self.write("AGENTS.md", AGENTS_OK)
+        self.write("SECURITY.md", "x")
+        self.assertEqual(self.rules(), [])
+
+
+class ContractTest(RepoTest):
+    def test_contract_without_readme(self):
+        self.conforming()
+        self.write("docs/contract/openapi.json", "{}")
+        self.assertEqual(self.rules(), ["contract"])
+
+    def test_contract_with_readme(self):
+        self.conforming()
+        self.write("docs/contract/openapi.json", "{}")
+        self.write("docs/contract/README.md", "# Contract\n")
+        self.assertEqual(self.rules(), [])
+
+
+class MainTest(RepoTest):
+    def run_main(self, argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = pl.main(argv)
+        return code, out.getvalue()
+
+    def test_report_mode_warns_and_passes(self):
+        self.write("AGENTS.md", "# nothing\n")
+        code, out = self.run_main(["--root", self.root])
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=product-line agents-pointer::", out)
+
+    def test_enforce_mode_fails(self):
+        self.write("AGENTS.md", "# nothing\n")
+        code, out = self.run_main(["--root", self.root, "--enforce"])
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=product-line agents-pointer::", out)
+
+    def test_clean_repo_passes_in_enforce_mode(self):
+        self.conforming()
+        code, out = self.run_main(["--root", self.root, "--enforce"])
+        self.assertEqual(code, 0)
+        self.assertIn("conforms", out)
+
+    def test_missing_account_dir_is_ignored(self):
+        self.conforming()
+        code, _ = self.run_main(["--root", self.root, "--account-defaults", os.path.join(self.root, "nope")])
+        self.assertEqual(code, 0)
+
+    def test_bad_arguments(self):
+        code, out = self.run_main(["--bogus"])
+        self.assertEqual(code, 2)
+        self.assertIn("usage", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

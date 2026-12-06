@@ -406,6 +406,7 @@ jobs:
       dotnet: false
       trivy: false
       semgrep: false
+      product-line: false
 
   baseline-disabled-result:
     needs: baseline-disabled
