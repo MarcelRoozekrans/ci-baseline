@@ -243,13 +243,13 @@ On pull requests it runs the same commit hygiene check as `conventions.yml`. On 
 
 | Rule | What it wants |
 | --- | --- |
-| `agents-pointer` | an `AGENTS.md` that points to the product-line `standards.md` |
+| `agents-pointer` | an `AGENTS.md` that links `https://github.com/MarcelRoozekrans/product-line/blob/<branch>/standards.md` |
 | `security-policy` | a `SECURITY.md` in the repo root, `.github/` or `docs/`, or in the account's public `.github` repository, which GitHub uses as the default |
-| `package-validation` | package validation against the last release (`EnablePackageValidation` or `PackageValidationBaselineVersion`), or a call of the ZeroAlloc-Net `api-compat.yml` workflow, when the repo has packable library projects |
+| `package-validation` | package validation against the last release (`EnablePackageValidation` true or a `PackageValidationBaselineVersion`), or a `uses:` call of the ZeroAlloc-Net `api-compat.yml` workflow, when the repo has packable library projects |
 | `aot` | `IsAotCompatible` set to `true` when the repo has packable library projects other than analyzers and generators |
 | `contract` | a generated `README.md` in `docs/contract/` when that folder exists; the product's own CI checks that the contract is current |
 
-Projects under `tests/`, `test/`, `fixtures/`, `samples/` and `benchmarks/`, test projects, apps, projects with `IsPackable` false and packages without a build output, such as analyzer bundles, are not packable libraries. Set `IsPackable` to `false` on a library project that is not published. A repo outside the product line turns the job off with `product-line: false`.
+Projects under `tests/`, `test/`, `fixtures/`, `samples/` and `benchmarks/`, test projects, apps, projects with `IsPackable` false and packages without a build output, such as analyzer bundles, are not packable libraries. These properties count when a project's `Directory.Build.props` sets them too; the checker reads the files as text and evaluates no conditions. Set `IsPackable` to `false` on a library project that is not published. A repo outside the product line turns the job off with `product-line: false`.
 
 ## Inputs
 

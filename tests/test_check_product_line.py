@@ -58,6 +58,12 @@ class AgentsTest(RepoTest):
         self.assertEqual(self.rules(), ["agents-pointer"])
 
 
+    def test_agents_md_naming_another_standards_file(self):
+        self.conforming()
+        self.write("AGENTS.md", "# AGENTS.md\n\nSee product-line notes in docs/standards.md.\n")
+        self.assertEqual(self.rules(), ["agents-pointer"])
+
+
 class SecurityTest(RepoTest):
     def test_missing_policy(self):
         self.conforming()
@@ -94,6 +100,47 @@ class ProjectTest(RepoTest):
         self.conforming()
         self.write("Directory.Build.props", "<Project><PropertyGroup><IsAotCompatible>true</IsAotCompatible></PropertyGroup></Project>\n")
         self.write(".github/workflows/ci.yml", "jobs:\n  api-compat:\n    uses: ZeroAlloc-Net/.github/.github/workflows/api-compat.yml@main\n")
+        self.assertEqual(self.rules(), [])
+
+    def test_disabled_or_empty_validation_does_not_count(self):
+        self.conforming()
+        for props in (
+            "<Project><PropertyGroup><IsAotCompatible>true</IsAotCompatible><EnablePackageValidation>false</EnablePackageValidation></PropertyGroup></Project>\n",
+            "<Project><PropertyGroup><IsAotCompatible>true</IsAotCompatible><PackageValidationBaselineVersion></PackageValidationBaselineVersion></PropertyGroup></Project>\n",
+        ):
+            self.write("Directory.Build.props", props)
+            self.assertEqual(self.rules(), ["package-validation"])
+
+    def test_api_compat_mentioned_in_a_comment_does_not_count(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsAotCompatible>true</IsAotCompatible></PropertyGroup></Project>\n")
+        self.write(".github/workflows/ci.yml", "# TODO: call ZeroAlloc-Net/.github/.github/workflows/api-compat.yml\njobs: {}\n")
+        self.assertEqual(self.rules(), ["package-validation"])
+
+    def test_is_packable_false_inherited_from_props(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>\n")
+        self.assertEqual(self.rules(), [])
+
+    def test_project_overrides_inherited_is_packable(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>\n")
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("<TargetFramework>", "<IsPackable>true</IsPackable><TargetFramework>"))
+        self.assertEqual(self.rules(), ["aot", "package-validation"])
+
+    def test_nearest_props_without_import_hides_the_outer_one(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>\n")
+        self.write("src/Directory.Build.props", "<Project />\n")
+        self.assertEqual(self.rules(), ["aot", "package-validation"])
+
+    def test_nearest_props_that_imports_the_outer_one(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>\n")
+        self.write(
+            "src/Directory.Build.props",
+            "<Project><Import Project=\"$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))\" /></Project>\n",
+        )
         self.assertEqual(self.rules(), [])
 
     def test_conditional_aot_counts(self):

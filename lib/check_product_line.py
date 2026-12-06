@@ -31,6 +31,8 @@ HELP = "https://github.com/MarcelRoozekrans/ci-baseline#product-line-conformance
 SKIP_DIRS = {".git", ".ci-baseline", ".account-defaults", "node_modules", "bin", "obj",
              "tests", "test", "fixtures", "samples", "sample", "benchmarks"}
 SECURITY_PLACES = ("SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md")
+STANDARDS_LINK = re.compile(r"github\.com/MarcelRoozekrans/product-line/blob/[^/\s)]+/standards\.md", re.IGNORECASE)
+API_COMPAT_CALL = re.compile(r"^\s*(-\s*)?uses:\s*['\"]?ZeroAlloc-Net/\.github/\.github/workflows/api-compat\.ya?ml@", re.IGNORECASE | re.MULTILINE)
 
 
 def _read(path):
@@ -53,8 +55,34 @@ def _property_true(text, name):
     return re.search(r"<%s(\s[^>]*)?>\s*true\s*</%s>" % (name, name), text, re.IGNORECASE) is not None
 
 
-def _has_element(text, name):
-    return re.search(r"<%s(\s[^>]*)?>" % name, text, re.IGNORECASE) is not None
+def _props_chain(root, project_dir):
+    """Texts of the Directory.Build.props files a project imports, outermost first.
+
+    MSBuild imports the nearest Directory.Build.props; that file imports the next one up only when it
+    says so. Properties are read as text: conditions are not evaluated and nothing is executed."""
+    chain = []
+    directory = os.path.abspath(project_dir)
+    top = os.path.abspath(root)
+    while True:
+        candidate = os.path.join(directory, "Directory.Build.props")
+        if os.path.isfile(candidate):
+            text = _read(candidate)
+            chain.append(text)
+            if not re.search(r"<Import\s[^>]*Directory\.Build\.props", text, re.IGNORECASE):
+                break
+        if directory == top or os.path.dirname(directory) == directory:
+            break
+        directory = os.path.dirname(directory)
+    return list(reversed(chain))
+
+
+def _last(texts, pattern):
+    """The value of the last match of pattern in texts, read in order, or None."""
+    value = None
+    for text in texts:
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            value = match.group(1).strip()
+    return value
 
 
 def packable_libraries(root):
@@ -62,20 +90,18 @@ def packable_libraries(root):
     found = []
     for path in _files(root, (".csproj",)):
         name = os.path.basename(path)[: -len(".csproj")]
-        text = _read(path)
+        texts = _props_chain(root, os.path.dirname(path)) + [_read(path)]
+        def prop(element):
+            return (_last(texts, r"<%s(?:\s[^>]*)?>([^<]*)</%s>" % (element, element)) or "").lower()
         if re.search(r"\.(Tests?|Benchmarks?|Samples?)$", name, re.IGNORECASE):
             continue
-        if _property_true(text, "IsTestProject"):
+        if prop("IsTestProject") == "true" or prop("IsPackable") == "false" or prop("OutputType") in ("exe", "winexe"):
             continue
-        if re.search(r"<IsPackable>\s*false\s*</IsPackable>", text, re.IGNORECASE):
-            continue
-        if re.search(r"<OutputType>\s*(Win)?Exe\s*</OutputType>", text, re.IGNORECASE):
-            continue
-        if re.search(r"<IncludeBuildOutput>\s*false\s*</IncludeBuildOutput>", text, re.IGNORECASE) or _property_true(text, "DevelopmentDependency"):
+        if prop("IncludeBuildOutput") == "false" or prop("DevelopmentDependency") == "true":
             # Ships no runtime assembly: an analyzer bundle or a source package.
             continue
         component = (
-            _property_true(text, "IsRoslynComponent")
+            prop("IsRoslynComponent") == "true"
             or re.search(r"\.(Generators?|Analyzers?|CodeFixes|SourceGenerators?)$", name, re.IGNORECASE) is not None
         )
         found.append((path, component))
@@ -88,7 +114,7 @@ def findings(root, account_defaults=None):
     agents = _read(os.path.join(root, "AGENTS.md"))
     if not agents:
         result.append(("agents-pointer", "AGENTS.md is missing. Add one that points to %s." % STANDARDS))
-    elif "product-line" not in agents or "standards.md" not in agents:
+    elif not STANDARDS_LINK.search(agents):
         result.append(("agents-pointer", "AGENTS.md does not point to the product-line standards. Link %s." % STANDARDS))
 
     places = [os.path.join(root, p) for p in SECURITY_PLACES]
@@ -101,8 +127,8 @@ def findings(root, account_defaults=None):
     if libraries:
         settings = "\n".join(_read(p) for p in _files(root, (".csproj", ".props", ".targets")))
         workflows = "\n".join(_read(p) for p in _files(os.path.join(root, ".github", "workflows"), (".yml", ".yaml")))
-        if not (_has_element(settings, "EnablePackageValidation") or _has_element(settings, "PackageValidationBaselineVersion")
-                or "api-compat.yml" in workflows):
+        baseline = re.search(r"<PackageValidationBaselineVersion(?:\s[^>]*)?>\s*[^<\s]", settings, re.IGNORECASE)
+        if not (_property_true(settings, "EnablePackageValidation") or baseline or API_COMPAT_CALL.search(workflows)):
             result.append(("package-validation",
                            "%d packable library project(s), and no package validation against the last release (ADR-252). Set IsPackable to false on projects that are not published." % len(libraries)))
         runtime = [p for p, component in libraries if not component]

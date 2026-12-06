@@ -411,8 +411,10 @@ jobs:
           from: ${{ github.event.pull_request.base.sha }}
           to: ${{ github.event.pull_request.head.sha }}
           pr-body: ${{ github.event.pull_request.body }}
+      # Also after a commit hygiene failure in enforce mode, so both sets of findings show in one run;
+      # not after a cancellation or a failed setup step, where hygiene did not run.
       - name: Conformance
-        if: inputs.product-line
+        if: ${{ !cancelled() && inputs.product-line && (success() || steps.hygiene.outcome == 'failure') }}
         env:
           ENFORCE: ${{ inputs.product-line-enforce }}
         run: |
