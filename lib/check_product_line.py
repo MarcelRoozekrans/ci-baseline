@@ -55,25 +55,33 @@ def _property_true(text, name):
     return re.search(r"<%s(\s[^>]*)?>\s*true\s*</%s>" % (name, name), text, re.IGNORECASE) is not None
 
 
-def _props_chain(root, project_dir):
-    """Texts of the Directory.Build.props files a project imports, outermost first.
+IMPORT_OUTER_PROPS = re.compile(r"<Import\s[^>]*Directory\.Build\.props[^>]*>", re.IGNORECASE)
+
+
+def _props_text(root, project_dir):
+    """The text of the Directory.Build.props a project imports, with each import of the next one up
+    spliced in where it stands.
 
     MSBuild imports the nearest Directory.Build.props; that file imports the next one up only when it
-    says so. Properties are read as text: conditions are not evaluated and nothing is executed."""
-    chain = []
+    says so, and an Import is evaluated at its position, so a property after it overrides the imported
+    value and one before it is overridden. Properties are read as text: conditions are not evaluated
+    and nothing is executed."""
     directory = os.path.abspath(project_dir)
     top = os.path.abspath(root)
     while True:
         candidate = os.path.join(directory, "Directory.Build.props")
         if os.path.isfile(candidate):
             text = _read(candidate)
-            chain.append(text)
-            if not re.search(r"<Import\s[^>]*Directory\.Build\.props", text, re.IGNORECASE):
-                break
+            match = IMPORT_OUTER_PROPS.search(text)
+            if not match:
+                return text
+            at_top = directory == top or os.path.dirname(directory) == directory
+            outer = "" if at_top else _props_text(root, os.path.dirname(directory))
+            # Only the first import counts; a second one would import the same file again.
+            return text[: match.start()] + outer + IMPORT_OUTER_PROPS.sub("", text[match.end():])
         if directory == top or os.path.dirname(directory) == directory:
-            break
+            return ""
         directory = os.path.dirname(directory)
-    return list(reversed(chain))
 
 
 def _last(texts, pattern):
@@ -90,7 +98,7 @@ def packable_libraries(root):
     found = []
     for path in _files(root, (".csproj",)):
         name = os.path.basename(path)[: -len(".csproj")]
-        texts = _props_chain(root, os.path.dirname(path)) + [_read(path)]
+        texts = [_props_text(root, os.path.dirname(path)), _read(path)]
         def prop(element):
             return (_last(texts, r"<%s(?:\s[^>]*)?>([^<]*)</%s>" % (element, element)) or "").lower()
         if re.search(r"\.(Tests?|Benchmarks?|Samples?)$", name, re.IGNORECASE):

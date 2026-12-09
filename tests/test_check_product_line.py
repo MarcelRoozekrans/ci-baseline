@@ -143,6 +143,27 @@ class ProjectTest(RepoTest):
         )
         self.assertEqual(self.rules(), [])
 
+    def test_property_set_before_the_import_is_overridden_by_the_import(self):
+        # MSBuild evaluates an Import at its position: the outer file's true wins over the earlier false.
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>true</IsPackable></PropertyGroup></Project>\n")
+        self.write(
+            "src/Directory.Build.props",
+            "<Project><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup>"
+            "<Import Project=\"$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))\" /></Project>\n",
+        )
+        self.assertEqual(self.rules(), ["aot", "package-validation"])
+
+    def test_property_set_after_the_import_overrides_the_import(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>true</IsPackable></PropertyGroup></Project>\n")
+        self.write(
+            "src/Directory.Build.props",
+            "<Project><Import Project=\"$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))\" />"
+            "<PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>\n",
+        )
+        self.assertEqual(self.rules(), [])
+
     def test_conditional_aot_counts(self):
         self.conforming()
         self.write(
