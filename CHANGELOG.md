@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/MarcelRoozekrans/ci-baseline/compare/v1.4.0...v1.5.0) (2026-12-10)
+
+
+### Features
+
+* report a reference to Themis.NET in the product-line job ([0279596](https://github.com/MarcelRoozekrans/ci-baseline/commit/02795965dc6b04884cf140d68bceccefbb61f311))
+
 ## [1.4.0](https://github.com/MarcelRoozekrans/ci-baseline/compare/v1.3.0...v1.4.0) (2026-12-10)
 
 
