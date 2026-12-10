@@ -34,9 +34,9 @@ TOOL_DIRS = {".git", ".ci-baseline", ".account-defaults", "node_modules", "bin",
 SKIP_DIRS = TOOL_DIRS | {"tests", "test", "fixtures", "samples", "sample", "benchmarks"}
 SECURITY_PLACES = ("SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md")
 STANDARDS_LINK = re.compile(r"github\.com/MarcelRoozekrans/product-line/blob/[^/\s)]+/standards\.md", re.IGNORECASE)
-THEMIS_REFERENCE = re.compile(
-    r"<(?:PackageReference|ProjectReference)\s[^>]*Include\s*=\s*['\"](?:[^'\"]*[/\\)])?Themis\.NET(?:\.[\w.-]*)?(?:\.csproj)?['\"]",
-    re.IGNORECASE)
+REFERENCE_INCLUDE = re.compile(
+    r"<(?:PackageReference|ProjectReference)\s[^>]*?\bInclude\s*=\s*(['\"])(.*?)\1", re.IGNORECASE | re.DOTALL)
+THEMIS_NAME = re.compile(r"^Themis\.NET(?:\.[\w.-]*)?(?:\.csproj)?$", re.IGNORECASE)
 THEMIS_PROJECT = re.compile(r"^Themis\.NET(\.[\w.-]+)?\.csproj$", re.IGNORECASE)
 API_COMPAT_CALL = re.compile(r"^\s*(-\s*)?uses:\s*['\"]?ZeroAlloc-Net/\.github/\.github/workflows/api-compat\.ya?ml@", re.IGNORECASE | re.MULTILINE)
 
@@ -55,6 +55,17 @@ def _files(root, suffixes, skip=SKIP_DIRS):
         for name in names:
             if name.endswith(suffixes):
                 yield os.path.join(directory, name)
+
+
+def _references_themis(text):
+    """Whether a PackageReference or ProjectReference names Themis.NET. An Include holds a
+    semicolon-separated list; each item counts by its package ID or project file name."""
+    for match in REFERENCE_INCLUDE.finditer(text):
+        for item in match.group(2).split(";"):
+            name = re.split(r"[/\\)]", item.strip())[-1]
+            if THEMIS_NAME.match(name):
+                return True
+    return False
 
 
 def _property_true(text, name):
@@ -201,7 +212,7 @@ def findings(root, account_defaults=None):
     projects = list(_files(root, (".csproj",)))
     if not any(THEMIS_PROJECT.match(os.path.basename(p)) for p in projects):
         # Every project counts here, test and sample projects too; only tool and build output folders are skipped.
-        referencing = [p for p in _files(root, (".csproj", ".props", ".targets"), TOOL_DIRS) if THEMIS_REFERENCE.search(_read_xml(p))]
+        referencing = [p for p in _files(root, (".csproj", ".props", ".targets"), TOOL_DIRS) if _references_themis(_read_xml(p))]
         if referencing:
             result.append(("no-themis-reference",
                            "%s reference(s) Themis.NET. A product never references Themis.NET; Themis.NET hosts it instead (ADR-265)."

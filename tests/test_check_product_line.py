@@ -315,6 +315,21 @@ class ThemisTest(RepoTest):
         self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="$(ThemisDir)Themis.NET.Client.csproj" /></ItemGroup></Project>'))
         self.assertEqual(self.rules(), ["no-themis-reference"])
 
+    def test_reference_in_an_item_list(self):
+        self.conforming()
+        for kind, include in (("PackageReference", "Other.Package;Themis.NET.Client"),
+                              ("PackageReference", "Themis.NET.Client; Other.Package"),
+                              ("ProjectReference", "../Other/Other.csproj;../Themis.NET/Themis.NET.csproj"),
+                              ("ProjectReference", "../Themis.NET/Themis.NET.csproj;../Other/Other.csproj")):
+            with self.subTest(include=include):
+                self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><%s Include="%s" /></ItemGroup></Project>' % (kind, include)))
+                self.assertEqual(self.rules(), ["no-themis-reference"])
+
+    def test_item_list_without_themis(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><PackageReference Include="Other.Package;Not-Themis.NET;Themistocles" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), [])
+
     def test_reference_in_a_test_or_sample_project(self):
         self.conforming()
         for folder in ("tests", "test", "fixtures", "samples", "sample", "benchmarks"):
