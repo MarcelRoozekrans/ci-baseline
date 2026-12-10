@@ -55,33 +55,76 @@ def _property_true(text, name):
     return re.search(r"<%s(\s[^>]*)?>\s*true\s*</%s>" % (name, name), text, re.IGNORECASE) is not None
 
 
+XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 IMPORT_OUTER_PROPS = re.compile(r"<Import\s[^>]*Directory\.Build\.props[^>]*>", re.IGNORECASE)
+IMPORT_PROJECT = re.compile(r"""\sProject\s*=\s*(["'])(.*?)\1""", re.IGNORECASE | re.DOTALL)
+THIS_FILE_DIRECTORY = re.compile(r"\$\(MSBuildThisFileDirectory\)", re.IGNORECASE)
 
 
-def _props_text(root, project_dir):
-    """The text of the Directory.Build.props a project imports, with each import of the next one up
-    spliced in where it stands.
+def _read_xml(path):
+    """The text of an MSBuild file without its XML comments, which MSBuild ignores."""
+    return XML_COMMENT.sub("", _read(path))
 
-    MSBuild imports the nearest Directory.Build.props; that file imports the next one up only when it
-    says so, and an Import is evaluated at its position, so a property after it overrides the imported
-    value and one before it is overridden. Properties are read as text: conditions are not evaluated
-    and nothing is executed."""
-    directory = os.path.abspath(project_dir)
+
+def _nearest_props(root, directory):
+    """The nearest Directory.Build.props at or above directory, inside root, or None."""
+    directory = os.path.abspath(directory)
     top = os.path.abspath(root)
     while True:
         candidate = os.path.join(directory, "Directory.Build.props")
         if os.path.isfile(candidate):
-            text = _read(candidate)
-            match = IMPORT_OUTER_PROPS.search(text)
-            if not match:
-                return text
-            at_top = directory == top or os.path.dirname(directory) == directory
-            outer = "" if at_top else _props_text(root, os.path.dirname(directory))
-            # Only the first import counts; a second one would import the same file again.
-            return text[: match.start()] + outer + IMPORT_OUTER_PROPS.sub("", text[match.end():])
+            return candidate
         if directory == top or os.path.dirname(directory) == directory:
-            return ""
+            return None
         directory = os.path.dirname(directory)
+
+
+def _import_target(root, importer, element):
+    """The file an Import element in importer points to, or None.
+
+    A literal path, with or without $(MSBuildThisFileDirectory), resolves from the importing file's
+    directory, as MSBuild does. Any other expression, such as GetPathOfFileAbove, is read as the
+    usual upward search for the next Directory.Build.props above the importing file."""
+    here = os.path.dirname(os.path.abspath(importer))
+    top = os.path.abspath(root)
+    match = IMPORT_PROJECT.search(element)
+    project = match.group(2).strip() if match else ""
+    literal = THIS_FILE_DIRECTORY.sub("", project).replace("\\", "/")
+    if project and "$(" not in literal:
+        target = os.path.normpath(os.path.join(here, literal))
+        inside = target == top or target.startswith(top + os.sep)
+        return target if inside and os.path.isfile(target) else None
+    if here == top or os.path.dirname(here) == here:
+        return None
+    return _nearest_props(root, os.path.dirname(here))
+
+
+def _expand_props(root, path, seen):
+    """The text of path with the first Directory.Build.props import spliced in where it stands."""
+    text = _read_xml(path)
+    match = IMPORT_OUTER_PROPS.search(text)
+    if not match:
+        return text
+    target = _import_target(root, path, match.group(0))
+    outer = ""
+    if target and os.path.abspath(target) not in seen:
+        outer = _expand_props(root, target, seen | {os.path.abspath(target)})
+    # Only the first import counts; a second one would import the same file again.
+    return text[: match.start()] + outer + IMPORT_OUTER_PROPS.sub("", text[match.end():])
+
+
+def _props_text(root, project_dir):
+    """The text of the Directory.Build.props a project imports, with each import it makes spliced in
+    where it stands.
+
+    MSBuild imports the nearest Directory.Build.props; that file imports another one only when it
+    says so, and an Import is evaluated at its position, so a property after it overrides the imported
+    value and one before it is overridden. Properties are read as text without XML comments:
+    conditions are not evaluated and nothing is executed."""
+    nearest = _nearest_props(root, project_dir)
+    if not nearest:
+        return ""
+    return _expand_props(root, nearest, {os.path.abspath(nearest)})
 
 
 def _last(texts, pattern):
@@ -98,7 +141,7 @@ def packable_libraries(root):
     found = []
     for path in _files(root, (".csproj",)):
         name = os.path.basename(path)[: -len(".csproj")]
-        texts = [_props_text(root, os.path.dirname(path)), _read(path)]
+        texts = [_props_text(root, os.path.dirname(path)), _read_xml(path)]
         def prop(element):
             return (_last(texts, r"<%s(?:\s[^>]*)?>([^<]*)</%s>" % (element, element)) or "").lower()
         if re.search(r"\.(Tests?|Benchmarks?|Samples?)$", name, re.IGNORECASE):
@@ -133,7 +176,7 @@ def findings(root, account_defaults=None):
 
     libraries = packable_libraries(root)
     if libraries:
-        settings = "\n".join(_read(p) for p in _files(root, (".csproj", ".props", ".targets")))
+        settings = "\n".join(_read_xml(p) for p in _files(root, (".csproj", ".props", ".targets")))
         workflows = "\n".join(_read(p) for p in _files(os.path.join(root, ".github", "workflows"), (".yml", ".yaml")))
         baseline = re.search(r"<PackageValidationBaselineVersion(?:\s[^>]*)?>\s*[^<\s]", settings, re.IGNORECASE)
         if not (_property_true(settings, "EnablePackageValidation") or baseline or API_COMPAT_CALL.search(workflows)):

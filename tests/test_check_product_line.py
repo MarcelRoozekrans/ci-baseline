@@ -164,6 +164,43 @@ class ProjectTest(RepoTest):
         )
         self.assertEqual(self.rules(), [])
 
+    def test_commented_import_is_not_expanded(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>\n")
+        self.write(
+            "src/Directory.Build.props",
+            "<Project><PropertyGroup><IsPackable>true</IsPackable></PropertyGroup>"
+            "<!-- <Import Project=\"../Directory.Build.props\" /> --></Project>\n",
+        )
+        self.assertEqual(self.rules(), ["aot", "package-validation"])
+
+    def test_commented_properties_do_not_count(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><!-- <IsAotCompatible>true</IsAotCompatible> -->"
+                   "<EnablePackageValidation>true</EnablePackageValidation></PropertyGroup></Project>\n")
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("<TargetFramework>", "<!--\n<IsPackable>false</IsPackable>\n--><TargetFramework>"))
+        self.assertEqual(self.rules(), ["aot"])
+
+    def test_literal_import_path_is_resolved_from_the_importing_file(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>\n")
+        self.write("shared/Directory.Build.props", "<Project><PropertyGroup><IsPackable>true</IsPackable></PropertyGroup></Project>\n")
+        self.write(
+            "src/Directory.Build.props",
+            "<Project><PropertyGroup><IsPackable>true</IsPackable></PropertyGroup>"
+            "<Import Project=\"../shared/Directory.Build.props\" /></Project>\n",
+        )
+        self.assertEqual(self.rules(), ["aot", "package-validation"])
+
+    def test_import_relative_to_this_file_directory(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>\n")
+        self.write(
+            "src/Directory.Build.props",
+            "<Project><Import Project=\"$(MSBuildThisFileDirectory)..\\Directory.Build.props\" /></Project>\n",
+        )
+        self.assertEqual(self.rules(), [])
+
     def test_conditional_aot_counts(self):
         self.conforming()
         self.write(
