@@ -24,6 +24,7 @@ and projects with IsPackable false are not packable libraries.
 Each finding is printed as a ::warning:: annotation, or as ::error:: with --enforce. Exit code 1
 means findings in enforce mode, 2 bad arguments; report mode always exits 0.
 """
+import html
 import os
 import re
 import sys
@@ -61,7 +62,8 @@ def _references_themis(text):
     """Whether a PackageReference or ProjectReference names Themis.NET. An Include holds a
     semicolon-separated list; each item counts by its package ID or project file name."""
     for match in REFERENCE_INCLUDE.finditer(text):
-        for item in match.group(2).split(";"):
+        # Decode entities first: the ; of &amp; or &#59; is not an item separator.
+        for item in html.unescape(match.group(2)).split(";"):
             name = re.split(r"[/\\)]", item.strip())[-1]
             if THEMIS_NAME.match(name):
                 return True

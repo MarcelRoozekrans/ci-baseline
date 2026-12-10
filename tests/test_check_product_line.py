@@ -325,6 +325,18 @@ class ThemisTest(RepoTest):
                 self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><%s Include="%s" /></ItemGroup></Project>' % (kind, include)))
                 self.assertEqual(self.rules(), ["no-themis-reference"])
 
+    def test_entity_in_a_file_name_is_not_a_separator(self):
+        self.conforming()
+        for include in ("../A&amp;Themis.NET.Client.csproj", "../A&#38;Themis.NET.Client.csproj"):
+            with self.subTest(include=include):
+                self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="%s" /></ItemGroup></Project>' % include))
+                self.assertEqual(self.rules(), [])
+
+    def test_item_list_with_an_entity_still_counts(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="../A&amp;B/A&amp;B.csproj;../Themis.NET/Themis.NET.csproj" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), ["no-themis-reference"])
+
     def test_item_list_without_themis(self):
         self.conforming()
         self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><PackageReference Include="Other.Package;Not-Themis.NET;Themistocles" /></ItemGroup></Project>'))
