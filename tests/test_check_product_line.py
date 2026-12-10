@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -290,6 +291,29 @@ class ThemisTest(RepoTest):
     def test_commented_reference_does_not_count(self):
         self.conforming()
         self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<!-- <ItemGroup><PackageReference Include="Themis.NET.Client" Version="1.0.0" /></ItemGroup> --></Project>'))
+        self.assertEqual(self.rules(), [])
+
+    def test_package_name_with_a_hyphen(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><PackageReference Include="Themis.NET.Client-Abstractions" Version="1.0.0" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), ["no-themis-reference"])
+
+    def test_name_that_only_ends_like_themis_is_not_a_reference(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><PackageReference Include="Not-Themis.NET" Version="1.0.0" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), [])
+
+    def test_reference_in_a_test_or_sample_project(self):
+        self.conforming()
+        for folder in ("tests", "test", "fixtures", "samples", "sample", "benchmarks"):
+            with self.subTest(folder=folder):
+                self.write(folder + "/App/App.csproj", '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Themis.NET.Client" Version="1.0.0" /></ItemGroup></Project>')
+                self.assertEqual(self.rules(), ["no-themis-reference"])
+                shutil.rmtree(os.path.join(self.root, folder))
+
+    def test_reference_in_build_output_does_not_count(self):
+        self.conforming()
+        self.write("src/Lib/obj/Lib.csproj.nuget.g.props", '<Project><ItemGroup><PackageReference Include="Themis.NET.Client" /></ItemGroup></Project>')
         self.assertEqual(self.rules(), [])
 
 class ContractTest(RepoTest):

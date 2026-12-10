@@ -14,7 +14,7 @@ The rules come from standards.md in MarcelRoozekrans/product-line:
 - aot: a repo with packable library projects, other than analyzers and generators, sets
   IsAotCompatible to true in a project or props file;
 - no-themis-reference: no project references Themis.NET, as a package or a project (ADR-265), unless
-  the repository is Themis.NET itself;
+  the repository is Themis.NET itself; test, sample and benchmark projects count too;
 - contract: a docs/contract/ folder holds the generated README.md. Whether the contract is current is
   checked by the product's own CI, which can regenerate it.
 
@@ -30,14 +30,14 @@ import sys
 
 STANDARDS = "https://github.com/MarcelRoozekrans/product-line/blob/main/standards.md"
 HELP = "https://github.com/MarcelRoozekrans/ci-baseline#product-line-conformance"
-SKIP_DIRS = {".git", ".ci-baseline", ".account-defaults", "node_modules", "bin", "obj",
-             "tests", "test", "fixtures", "samples", "sample", "benchmarks"}
+TOOL_DIRS = {".git", ".ci-baseline", ".account-defaults", "node_modules", "bin", "obj"}
+SKIP_DIRS = TOOL_DIRS | {"tests", "test", "fixtures", "samples", "sample", "benchmarks"}
 SECURITY_PLACES = ("SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md")
 STANDARDS_LINK = re.compile(r"github\.com/MarcelRoozekrans/product-line/blob/[^/\s)]+/standards\.md", re.IGNORECASE)
 THEMIS_REFERENCE = re.compile(
-    r"<(?:PackageReference|ProjectReference)\s[^>]*Include\s*=\s*['\"][^'\"]*?(?<![\w.])Themis\.NET(?:\.[\w.]*)?(?:\.csproj)?['\"]",
+    r"<(?:PackageReference|ProjectReference)\s[^>]*Include\s*=\s*['\"][^'\"]*?(?<![\w.-])Themis\.NET(?:\.[\w.-]*)?(?:\.csproj)?['\"]",
     re.IGNORECASE)
-THEMIS_PROJECT = re.compile(r"^Themis\.NET(\.[\w.]+)?\.csproj$", re.IGNORECASE)
+THEMIS_PROJECT = re.compile(r"^Themis\.NET(\.[\w.-]+)?\.csproj$", re.IGNORECASE)
 API_COMPAT_CALL = re.compile(r"^\s*(-\s*)?uses:\s*['\"]?ZeroAlloc-Net/\.github/\.github/workflows/api-compat\.ya?ml@", re.IGNORECASE | re.MULTILINE)
 
 
@@ -49,9 +49,9 @@ def _read(path):
         return ""
 
 
-def _files(root, suffixes):
+def _files(root, suffixes, skip=SKIP_DIRS):
     for directory, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS]
+        dirs[:] = [d for d in dirs if d.lower() not in skip]
         for name in names:
             if name.endswith(suffixes):
                 yield os.path.join(directory, name)
@@ -200,7 +200,8 @@ def findings(root, account_defaults=None):
 
     projects = list(_files(root, (".csproj",)))
     if not any(THEMIS_PROJECT.match(os.path.basename(p)) for p in projects):
-        referencing = [p for p in _files(root, (".csproj", ".props", ".targets")) if THEMIS_REFERENCE.search(_read_xml(p))]
+        # Every project counts here, test and sample projects too; only tool and build output folders are skipped.
+        referencing = [p for p in _files(root, (".csproj", ".props", ".targets"), TOOL_DIRS) if THEMIS_REFERENCE.search(_read_xml(p))]
         if referencing:
             result.append(("no-themis-reference",
                            "%s reference(s) Themis.NET. A product never references Themis.NET; Themis.NET hosts it instead (ADR-265)."
