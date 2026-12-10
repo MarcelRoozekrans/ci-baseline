@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/MarcelRoozekrans/ci-baseline/compare/v1.3.0...v1.4.0) (2026-12-10)
+
+
+### Features
+
+* add a product-line job to baseline.yml ([18d0fbf](https://github.com/MarcelRoozekrans/ci-baseline/commit/18d0fbf31d1755301e85867513952496447e251b))
+
 ## [1.3.0](https://github.com/MarcelRoozekrans/ci-baseline/compare/v1.2.0...v1.3.0) (2026-11-21)
 
 
