@@ -18,6 +18,7 @@ Reusable GitHub Actions workflows and composite actions that give .NET repositor
 | commitlint | `conventions.yml`, pull requests | a commit the pull request adds that is not a Conventional Commit |
 | Commit hygiene | `conventions.yml`, pull requests, off by default | an AI co-author trailer, AI session link or AI signature line in a commit the pull request adds, a commit release-please cannot parse, or an AI session link in the pull request body |
 | Markdown links | `conventions.yml` | a relative link or heading anchor in a Markdown file that does not resolve |
+| Product-line | `baseline.yml`, reports only by default | commit hygiene on the commits a pull request adds, and the [product-line conformance](#product-line-conformance) rules, once `product-line-enforce` is on |
 
 ## Versioning
 
@@ -234,6 +235,22 @@ Add `conventions / commitlint` and `conventions / markdown-links` as required st
 
 A repo whose commitlint config loads no package other than `@commitlint/config-conventional`, in `extends`, `parserPreset`, `plugins` or `formatter`, can drop its own commitlint job once it calls `conventions.yml`. Any other repo keeps its own job.
 
+## Product-line conformance
+
+The `product-line` job of `baseline.yml` checks a repo against the rules of the [product-line standards](https://github.com/MarcelRoozekrans/product-line/blob/main/standards.md) that a build can check (ADR-263 in that repository). It runs on every caller, and by default it only reports: findings go to the job summary and appear as warnings, and the job passes. With `product-line-enforce: true` a finding fails the job.
+
+On pull requests it runs the same commit hygiene check as `conventions.yml`. On every event it runs `lib/check_product_line.py`, which checks:
+
+| Rule | What it wants |
+| --- | --- |
+| `agents-pointer` | an `AGENTS.md` that links `https://github.com/MarcelRoozekrans/product-line/blob/<branch>/standards.md` |
+| `security-policy` | a `SECURITY.md` in the repo root, `.github/` or `docs/`, or in the account's public `.github` repository, which GitHub uses as the default |
+| `package-validation` | package validation against the last release (`EnablePackageValidation` true or a `PackageValidationBaselineVersion`), or a `uses:` call of the ZeroAlloc-Net `api-compat.yml` workflow, when the repo has packable library projects |
+| `aot` | `IsAotCompatible` set to `true` when the repo has packable library projects other than analyzers and generators |
+| `contract` | a generated `README.md` in `docs/contract/` when that folder exists; the product's own CI checks that the contract is current |
+
+Projects under `tests/`, `test/`, `fixtures/`, `samples/` and `benchmarks/`, test projects, apps, projects with `IsPackable` false and packages without a build output, such as analyzer bundles, are not packable libraries. These properties count when a project's `Directory.Build.props` sets them too; the checker reads the files as text and evaluates no conditions. Set `IsPackable` to `false` on a library project that is not published. A repo outside the product line turns the job off with `product-line: false`.
+
 ## Inputs
 
 ### baseline.yml inputs
@@ -252,6 +269,8 @@ A repo whose commitlint config loads no package other than `@commitlint/config-c
 | `semgrep` | `false` | Run Semgrep. Fails on any finding. See [Semgrep rules](#semgrep-rules). |
 | `semgrep-path` | `.` | Path that Semgrep scans. |
 | `semgrep-rules` | `yaml/github-actions/security generic/secrets/security` | Space-separated directories of semgrep-rules whose rules Semgrep uses. |
+| `product-line` | `true` | Run the `product-line` job: commit hygiene on pull requests and the [product-line conformance](#product-line-conformance) check. |
+| `product-line-enforce` | `false` | Fail the `product-line` job on a finding. Off means findings are reported in the summary and as warnings. |
 
 ### history-scan.yml
 

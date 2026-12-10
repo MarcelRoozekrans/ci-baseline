@@ -51,6 +51,14 @@ on:
         description: Space separated directories of semgrep-rules whose rules Semgrep uses.
         type: string
         default: yaml/github-actions/security generic/secrets/security
+      product-line:
+        description: Run the product-line job, commit hygiene on pull requests and the conformance check of the product-line standards.
+        type: boolean
+        default: true
+      product-line-enforce:
+        description: Fail the product-line job on a finding. Off means findings are reported in the summary and as warnings.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -339,3 +347,78 @@ jobs:
           rules: ${{ inputs.semgrep-rules }}
           # The ci-baseline checkout holds deliberately failing fixtures.
           skip-dirs: .ci-baseline
+
+  # The product-line standards (MarcelRoozekrans/product-line, standards.md and ADR-263): commit
+  # hygiene on the commits a pull request adds, and the rules a build can check. Reports by default;
+  # product-line-enforce makes a finding fail the job.
+  product-line:
+    name: product-line
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse pull_request_target
+        if: github.event_name == 'pull_request_target'
+        run: |
+          echo "baseline.yml does not run on pull_request_target. Call it on pull_request." >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::baseline.yml does not run on pull_request_target: that event runs with the base branch's secrets and a write token, so checking out and building pull request code there is unsafe. Call baseline.yml on pull_request instead."
+          exit 1
+      - name: product-line disabled
+        if: ${{ !inputs.product-line }}
+        run: echo "product-line disabled by caller input" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.product-line
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The internal actions come from this workflow's own repository and commit, the
+      # ones the caller's `uses:` resolved to, so a caller on a tag or a SHA gets
+      # matching actions.
+      - name: Check the called workflow's identity
+        if: inputs.product-line
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ -z "$WORKFLOW_REPOSITORY" ] || [ -z "$WORKFLOW_SHA" ]; then
+            echo "::error::job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'; both must be set to check out the ci-baseline actions at the called workflow's commit"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.product-line
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .ci-baseline
+          persist-credentials: false
+      # GitHub uses the account's public .github repository for default community health files,
+      # such as SECURITY.md. An account without one is fine: the check then looks in the repo only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.product-line
+        continue-on-error: true
+        with:
+          repository: ${{ github.repository_owner }}/.github
+          path: .account-defaults
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: inputs.product-line && github.event_name == 'pull_request'
+        with:
+          node-version: 24
+      - name: Commit hygiene
+        id: hygiene
+        if: inputs.product-line && github.event_name == 'pull_request'
+        continue-on-error: ${{ !inputs.product-line-enforce }}
+        uses: ./.ci-baseline/actions/commit-hygiene
+        with:
+          from: ${{ github.event.pull_request.base.sha }}
+          to: ${{ github.event.pull_request.head.sha }}
+          pr-body: ${{ github.event.pull_request.body }}
+      # Also after a commit hygiene failure in enforce mode, so both sets of findings show in one run;
+      # not after a cancellation or a failed setup step, where hygiene did not run.
+      - name: Conformance
+        if: ${{ !cancelled() && inputs.product-line && (success() || steps.hygiene.outcome == 'failure') }}
+        env:
+          ENFORCE: ${{ inputs.product-line-enforce }}
+        run: |
+          set -uo pipefail
+          args=(--root . --account-defaults .account-defaults)
+          if [ "$ENFORCE" = true ]; then args+=(--enforce); fi
+          python3 .ci-baseline/lib/check_product_line.py "${args[@]}"
