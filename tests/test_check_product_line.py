@@ -303,6 +303,18 @@ class ThemisTest(RepoTest):
         self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><PackageReference Include="Not-Themis.NET" Version="1.0.0" /></ItemGroup></Project>'))
         self.assertEqual(self.rules(), [])
 
+    def test_project_file_whose_name_only_ends_like_themis_is_not_a_reference(self):
+        self.conforming()
+        for include in ("../Other+Themis.NET.Client.csproj", "../Other Themis.NET.Client.csproj", "..\\Other-Themis.NET.csproj"):
+            with self.subTest(include=include):
+                self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="%s" /></ItemGroup></Project>' % include))
+                self.assertEqual(self.rules(), [])
+
+    def test_project_reference_after_a_property(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="$(ThemisDir)Themis.NET.Client.csproj" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), ["no-themis-reference"])
+
     def test_reference_in_a_test_or_sample_project(self):
         self.conforming()
         for folder in ("tests", "test", "fixtures", "samples", "sample", "benchmarks"):

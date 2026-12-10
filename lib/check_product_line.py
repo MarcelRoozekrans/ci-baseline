@@ -35,7 +35,7 @@ SKIP_DIRS = TOOL_DIRS | {"tests", "test", "fixtures", "samples", "sample", "benc
 SECURITY_PLACES = ("SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md")
 STANDARDS_LINK = re.compile(r"github\.com/MarcelRoozekrans/product-line/blob/[^/\s)]+/standards\.md", re.IGNORECASE)
 THEMIS_REFERENCE = re.compile(
-    r"<(?:PackageReference|ProjectReference)\s[^>]*Include\s*=\s*['\"][^'\"]*?(?<![\w.-])Themis\.NET(?:\.[\w.-]*)?(?:\.csproj)?['\"]",
+    r"<(?:PackageReference|ProjectReference)\s[^>]*Include\s*=\s*['\"](?:[^'\"]*[/\\)])?Themis\.NET(?:\.[\w.-]*)?(?:\.csproj)?['\"]",
     re.IGNORECASE)
 THEMIS_PROJECT = re.compile(r"^Themis\.NET(\.[\w.-]+)?\.csproj$", re.IGNORECASE)
 API_COMPAT_CALL = re.compile(r"^\s*(-\s*)?uses:\s*['\"]?ZeroAlloc-Net/\.github/\.github/workflows/api-compat\.ya?ml@", re.IGNORECASE | re.MULTILINE)
