@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -264,6 +265,95 @@ class ProjectTest(RepoTest):
         self.write("SECURITY.md", "x")
         self.assertEqual(self.rules(), [])
 
+
+class ThemisTest(RepoTest):
+    def test_package_reference_to_themis(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><PackageReference Include="Themis.NET.Client" Version="1.0.0" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), ["no-themis-reference"])
+
+    def test_project_reference_to_themis(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="..\\..\\..\\Themis.NET\\src\\Themis.NET\\Themis.NET.csproj" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), ["no-themis-reference"])
+
+    def test_themis_repository_references_itself(self):
+        self.conforming()
+        self.write("src/Themis.NET/Themis.NET.csproj", LIBRARY)
+        self.write("src/Themis.NET.Web/Themis.NET.Web.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="../Themis.NET/Themis.NET.csproj" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), [])
+
+    def test_name_that_only_starts_like_themis_is_not_a_reference(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><PackageReference Include="Themistocles" Version="1.0.0" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), [])
+
+    def test_commented_reference_does_not_count(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<!-- <ItemGroup><PackageReference Include="Themis.NET.Client" Version="1.0.0" /></ItemGroup> --></Project>'))
+        self.assertEqual(self.rules(), [])
+
+    def test_package_name_with_a_hyphen(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><PackageReference Include="Themis.NET.Client-Abstractions" Version="1.0.0" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), ["no-themis-reference"])
+
+    def test_name_that_only_ends_like_themis_is_not_a_reference(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><PackageReference Include="Not-Themis.NET" Version="1.0.0" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), [])
+
+    def test_project_file_whose_name_only_ends_like_themis_is_not_a_reference(self):
+        self.conforming()
+        for include in ("../Other+Themis.NET.Client.csproj", "../Other Themis.NET.Client.csproj", "..\\Other-Themis.NET.csproj"):
+            with self.subTest(include=include):
+                self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="%s" /></ItemGroup></Project>' % include))
+                self.assertEqual(self.rules(), [])
+
+    def test_project_reference_after_a_property(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="$(ThemisDir)Themis.NET.Client.csproj" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), ["no-themis-reference"])
+
+    def test_reference_in_an_item_list(self):
+        self.conforming()
+        for kind, include in (("PackageReference", "Other.Package;Themis.NET.Client"),
+                              ("PackageReference", "Themis.NET.Client; Other.Package"),
+                              ("ProjectReference", "../Other/Other.csproj;../Themis.NET/Themis.NET.csproj"),
+                              ("ProjectReference", "../Themis.NET/Themis.NET.csproj;../Other/Other.csproj")):
+            with self.subTest(include=include):
+                self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><%s Include="%s" /></ItemGroup></Project>' % (kind, include)))
+                self.assertEqual(self.rules(), ["no-themis-reference"])
+
+    def test_entity_in_a_file_name_is_not_a_separator(self):
+        self.conforming()
+        for include in ("../A&amp;Themis.NET.Client.csproj", "../A&#38;Themis.NET.Client.csproj"):
+            with self.subTest(include=include):
+                self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="%s" /></ItemGroup></Project>' % include))
+                self.assertEqual(self.rules(), [])
+
+    def test_item_list_with_an_entity_still_counts(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><ProjectReference Include="../A&amp;B/A&amp;B.csproj;../Themis.NET/Themis.NET.csproj" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), ["no-themis-reference"])
+
+    def test_item_list_without_themis(self):
+        self.conforming()
+        self.write("src/Lib/Lib.csproj", LIBRARY.replace("</Project>", '<ItemGroup><PackageReference Include="Other.Package;Not-Themis.NET;Themistocles" /></ItemGroup></Project>'))
+        self.assertEqual(self.rules(), [])
+
+    def test_reference_in_a_test_or_sample_project(self):
+        self.conforming()
+        for folder in ("tests", "test", "fixtures", "samples", "sample", "benchmarks"):
+            with self.subTest(folder=folder):
+                self.write(folder + "/App/App.csproj", '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Themis.NET.Client" Version="1.0.0" /></ItemGroup></Project>')
+                self.assertEqual(self.rules(), ["no-themis-reference"])
+                shutil.rmtree(os.path.join(self.root, folder))
+
+    def test_reference_in_build_output_does_not_count(self):
+        self.conforming()
+        self.write("src/Lib/obj/Lib.csproj.nuget.g.props", '<Project><ItemGroup><PackageReference Include="Themis.NET.Client" /></ItemGroup></Project>')
+        self.assertEqual(self.rules(), [])
 
 class ContractTest(RepoTest):
     def test_contract_without_readme(self):

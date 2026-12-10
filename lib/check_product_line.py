@@ -13,6 +13,8 @@ The rules come from standards.md in MarcelRoozekrans/product-line:
   calls the ZeroAlloc-Net api-compat.yml workflow, which compares with the last release the same way;
 - aot: a repo with packable library projects, other than analyzers and generators, sets
   IsAotCompatible to true in a project or props file;
+- no-themis-reference: no project references Themis.NET, as a package or a project (ADR-265), unless
+  the repository is Themis.NET itself; test, sample and benchmark projects count too;
 - contract: a docs/contract/ folder holds the generated README.md. Whether the contract is current is
   checked by the product's own CI, which can regenerate it.
 
@@ -22,16 +24,21 @@ and projects with IsPackable false are not packable libraries.
 Each finding is printed as a ::warning:: annotation, or as ::error:: with --enforce. Exit code 1
 means findings in enforce mode, 2 bad arguments; report mode always exits 0.
 """
+import html
 import os
 import re
 import sys
 
 STANDARDS = "https://github.com/MarcelRoozekrans/product-line/blob/main/standards.md"
 HELP = "https://github.com/MarcelRoozekrans/ci-baseline#product-line-conformance"
-SKIP_DIRS = {".git", ".ci-baseline", ".account-defaults", "node_modules", "bin", "obj",
-             "tests", "test", "fixtures", "samples", "sample", "benchmarks"}
+TOOL_DIRS = {".git", ".ci-baseline", ".account-defaults", "node_modules", "bin", "obj"}
+SKIP_DIRS = TOOL_DIRS | {"tests", "test", "fixtures", "samples", "sample", "benchmarks"}
 SECURITY_PLACES = ("SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md")
 STANDARDS_LINK = re.compile(r"github\.com/MarcelRoozekrans/product-line/blob/[^/\s)]+/standards\.md", re.IGNORECASE)
+REFERENCE_INCLUDE = re.compile(
+    r"<(?:PackageReference|ProjectReference)\s[^>]*?\bInclude\s*=\s*(['\"])(.*?)\1", re.IGNORECASE | re.DOTALL)
+THEMIS_NAME = re.compile(r"^Themis\.NET(?:\.[\w.-]*)?(?:\.csproj)?$", re.IGNORECASE)
+THEMIS_PROJECT = re.compile(r"^Themis\.NET(\.[\w.-]+)?\.csproj$", re.IGNORECASE)
 API_COMPAT_CALL = re.compile(r"^\s*(-\s*)?uses:\s*['\"]?ZeroAlloc-Net/\.github/\.github/workflows/api-compat\.ya?ml@", re.IGNORECASE | re.MULTILINE)
 
 
@@ -43,12 +50,24 @@ def _read(path):
         return ""
 
 
-def _files(root, suffixes):
+def _files(root, suffixes, skip=SKIP_DIRS):
     for directory, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS]
+        dirs[:] = [d for d in dirs if d.lower() not in skip]
         for name in names:
             if name.endswith(suffixes):
                 yield os.path.join(directory, name)
+
+
+def _references_themis(text):
+    """Whether a PackageReference or ProjectReference names Themis.NET. An Include holds a
+    semicolon-separated list; each item counts by its package ID or project file name."""
+    for match in REFERENCE_INCLUDE.finditer(text):
+        # Decode entities first: the ; of &amp; or &#59; is not an item separator.
+        for item in html.unescape(match.group(2)).split(";"):
+            name = re.split(r"[/\\)]", item.strip())[-1]
+            if THEMIS_NAME.match(name):
+                return True
+    return False
 
 
 def _property_true(text, name):
@@ -191,6 +210,15 @@ def findings(root, account_defaults=None):
         if runtime and not _property_true(settings, "IsAotCompatible"):
             result.append(("aot",
                            "%d library project(s), and none sets IsAotCompatible to true (ADR-222). A product that cannot yet says so in its own ADR." % len(runtime)))
+
+    projects = list(_files(root, (".csproj",)))
+    if not any(THEMIS_PROJECT.match(os.path.basename(p)) for p in projects):
+        # Every project counts here, test and sample projects too; only tool and build output folders are skipped.
+        referencing = [p for p in _files(root, (".csproj", ".props", ".targets"), TOOL_DIRS) if _references_themis(_read_xml(p))]
+        if referencing:
+            result.append(("no-themis-reference",
+                           "%s reference(s) Themis.NET. A product never references Themis.NET; Themis.NET hosts it instead (ADR-265)."
+                           % ", ".join(os.path.relpath(p, root) for p in referencing)))
 
     contract = os.path.join(root, "docs", "contract")
     if os.path.isdir(contract) and os.listdir(contract) and not os.path.isfile(os.path.join(contract, "README.md")):
