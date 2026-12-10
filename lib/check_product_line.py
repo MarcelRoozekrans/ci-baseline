@@ -99,18 +99,23 @@ def _import_target(root, importer, element):
     return _nearest_props(root, os.path.dirname(here))
 
 
-def _expand_props(root, path, seen):
-    """The text of path with the first Directory.Build.props import spliced in where it stands."""
+def _expand_props(root, path, imported):
+    """The text of path with each Directory.Build.props it imports spliced in where it stands.
+
+    Imports are expanded in source order. imported holds every file already in the evaluation; as
+    in MSBuild, an import of one of them is skipped, which also stops import cycles."""
     text = _read_xml(path)
-    match = IMPORT_OUTER_PROPS.search(text)
-    if not match:
-        return text
-    target = _import_target(root, path, match.group(0))
-    outer = ""
-    if target and os.path.abspath(target) not in seen:
-        outer = _expand_props(root, target, seen | {os.path.abspath(target)})
-    # Only the first import counts; a second one would import the same file again.
-    return text[: match.start()] + outer + IMPORT_OUTER_PROPS.sub("", text[match.end():])
+    parts = []
+    position = 0
+    for match in IMPORT_OUTER_PROPS.finditer(text):
+        parts.append(text[position: match.start()])
+        position = match.end()
+        target = _import_target(root, path, match.group(0))
+        if target and os.path.abspath(target) not in imported:
+            imported.add(os.path.abspath(target))
+            parts.append(_expand_props(root, target, imported))
+    parts.append(text[position:])
+    return "".join(parts)
 
 
 def _props_text(root, project_dir):

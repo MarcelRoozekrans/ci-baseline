@@ -192,6 +192,30 @@ class ProjectTest(RepoTest):
         )
         self.assertEqual(self.rules(), ["aot", "package-validation"])
 
+    def test_each_distinct_import_is_expanded_in_order(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project />\n")
+        self.write("first/Directory.Build.props", "<Project><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>\n")
+        self.write("second/Directory.Build.props", "<Project><PropertyGroup><IsPackable>true</IsPackable></PropertyGroup></Project>\n")
+        self.write(
+            "src/Directory.Build.props",
+            "<Project><Import Project=\"../first/Directory.Build.props\" />"
+            "<Import Project=\"../second/Directory.Build.props\" /></Project>\n",
+        )
+        self.assertEqual(self.rules(), ["aot", "package-validation"])
+
+    def test_a_file_imported_twice_is_expanded_once(self):
+        # MSBuild skips an import of a file it already imported, so the later false stays last.
+        self.conforming()
+        self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>true</IsPackable></PropertyGroup></Project>\n")
+        self.write(
+            "src/Directory.Build.props",
+            "<Project><Import Project=\"../Directory.Build.props\" />"
+            "<PropertyGroup><IsPackable>false</IsPackable></PropertyGroup>"
+            "<Import Project=\"../Directory.Build.props\" /></Project>\n",
+        )
+        self.assertEqual(self.rules(), [])
+
     def test_import_relative_to_this_file_directory(self):
         self.conforming()
         self.write("Directory.Build.props", "<Project><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>\n")
