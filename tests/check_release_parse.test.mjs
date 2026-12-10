@@ -42,3 +42,25 @@ test('main checks a git range', () => {
     rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test('main skips merge commits, which carry no changelog entry', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'release-parse-'));
+  try {
+    const git = (...args) =>
+      execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8' }).trim();
+    git('init', '-q', '-b', 'main');
+    git('commit', '-q', '--allow-empty', '-m', 'chore: base');
+    const base = git('rev-parse', 'HEAD');
+    git('checkout', '-q', '-b', 'feature');
+    git('commit', '-q', '--allow-empty', '-m', 'feat: good');
+    git('checkout', '-q', 'main');
+    git('commit', '-q', '--allow-empty', '-m', 'chore: on main');
+    git('checkout', '-q', 'feature');
+    git('merge', '-q', '--no-ff', '--no-edit', '-m', "Merge branch 'main' into feature", 'main');
+    const merged = git('rev-parse', 'HEAD');
+    const lines = [];
+    assert.equal(main(['--repo', repo, '--from', base, '--to', merged], (l) => lines.push(l)), 0, lines.join('\n'));
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
