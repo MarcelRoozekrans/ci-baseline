@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/MarcelRoozekrans/ci-baseline/compare/v1.5.0...v1.5.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* skip merge commits in the release-please parse check ([e3de51f](https://github.com/MarcelRoozekrans/ci-baseline/commit/e3de51f380bf28ac00203ef036f24a299c6e6ae9)), closes [#21](https://github.com/MarcelRoozekrans/ci-baseline/issues/21)
+
 ## [1.5.0](https://github.com/MarcelRoozekrans/ci-baseline/compare/v1.4.0...v1.5.0) (2026-12-10)
 
 
