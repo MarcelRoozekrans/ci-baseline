@@ -18,8 +18,9 @@ The rules come from standards.md in MarcelRoozekrans/product-line:
 - contract: a docs/contract/ folder holds the generated README.md. Whether the contract is current is
   checked by the product's own CI, which can regenerate it.
 
-Projects under tests/, test/, fixtures/, samples/ and benchmarks/, test projects, apps (OutputType Exe)
-and projects with IsPackable false are not packable libraries.
+Projects under tests/, test/, fixtures/, samples/ and benchmarks/, template content (a project under a
+directory that holds a .template.config folder), test projects, apps (OutputType Exe) and projects with
+IsPackable false are not packable libraries.
 
 Each finding is printed as a ::warning:: annotation, or as ::error:: with --enforce. Exit code 1
 means findings in enforce mode, 2 bad arguments; report mode always exits 0.
@@ -160,10 +161,26 @@ def _last(texts, pattern):
     return value
 
 
+def _in_template(root, path):
+    """Whether path lies in a dotnet new template: a directory from root down to the project's own
+    folder holds a .template.config folder."""
+    directory = os.path.dirname(os.path.abspath(path))
+    top = os.path.abspath(root)
+    while True:
+        if os.path.isdir(os.path.join(directory, ".template.config")):
+            return True
+        if directory == top or os.path.dirname(directory) == directory:
+            return False
+        directory = os.path.dirname(directory)
+
+
 def packable_libraries(root):
     """(path, is_component) for every packable library project."""
     found = []
     for path in _files(root, (".csproj",)):
+        if _in_template(root, path):
+            # Template content that dotnet new scaffolds, not a package.
+            continue
         name = os.path.basename(path)[: -len(".csproj")]
         texts = [_props_text(root, os.path.dirname(path)), _read_xml(path)]
         def prop(element):

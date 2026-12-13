@@ -250,7 +250,7 @@ On pull requests it runs the same commit hygiene check as `conventions.yml`. On 
 | `no-themis-reference` | no `PackageReference` or `ProjectReference` to Themis.NET or a `Themis.NET.*` package, in any project, props or targets file, test, sample and benchmark projects included; a repo with a `Themis.NET` project of its own is Themis.NET and is skipped (ADR-265) |
 | `contract` | a generated `README.md` in `docs/contract/` when that folder exists; the product's own CI checks that the contract is current |
 
-Projects under `tests/`, `test/`, `fixtures/`, `samples/` and `benchmarks/`, test projects, apps, projects with `IsPackable` false and packages without a build output, such as analyzer bundles, are not packable libraries. These properties count when a project's `Directory.Build.props` sets them too; the checker reads the files as text and evaluates no conditions. Set `IsPackable` to `false` on a library project that is not published. A repo outside the product line turns the job off with `product-line: false`.
+Projects under `tests/`, `test/`, `fixtures/`, `samples/` and `benchmarks/`, template content (projects under a directory that holds a `.template.config` folder), test projects, apps, projects with `IsPackable` false and packages without a build output, such as analyzer bundles, are not packable libraries. These properties count when a project's `Directory.Build.props` sets them too; the checker reads the files as text and evaluates no conditions. Set `IsPackable` to `false` on a library project that is not published. A repo outside the product line turns the job off with `product-line: false`.
 
 ## Inputs
 
