@@ -245,6 +245,23 @@ class ProjectTest(RepoTest):
         self.write("fixtures/Broken/Broken.csproj", LIBRARY)
         self.assertEqual(self.rules(), [])
 
+    def test_template_content_is_skipped(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project />\n")
+        os.remove(os.path.join(self.root, "src/Lib/Lib.csproj"))
+        self.write("content/za-clean/.template.config/template.json", "{}\n")
+        self.write("content/za-clean/src/MyApp.Domain/MyApp.Domain.csproj", LIBRARY)
+        self.write("content/za-classlib/.template.config/template.json", "{}\n")
+        self.write("content/za-classlib/MyLib.csproj", LIBRARY)
+        self.assertEqual(self.rules(), [])
+
+    def test_library_next_to_template_content_still_counts(self):
+        self.conforming()
+        self.write("Directory.Build.props", "<Project />\n")
+        self.write("content/za-clean/.template.config/template.json", "{}\n")
+        self.write("content/za-clean/src/MyApp.Domain/MyApp.Domain.csproj", LIBRARY)
+        self.assertEqual(self.rules(), ["aot", "package-validation"])
+
     def test_generator_needs_validation_but_not_aot(self):
         self.conforming()
         self.write("Directory.Build.props", "<Project />\n")
