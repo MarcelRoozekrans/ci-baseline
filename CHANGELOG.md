@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.2](https://github.com/MarcelRoozekrans/ci-baseline/compare/v1.5.1...v1.5.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* skip template content in the product-line library count ([e3b9c60](https://github.com/MarcelRoozekrans/ci-baseline/commit/e3b9c60ab326de3a9bec0d4cd1f807cfe3ddbb8c)), closes [#25](https://github.com/MarcelRoozekrans/ci-baseline/issues/25)
+
 ## [1.5.1](https://github.com/MarcelRoozekrans/ci-baseline/compare/v1.5.0...v1.5.1) (2026-12-11)
 
 
